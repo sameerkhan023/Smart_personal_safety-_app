@@ -1,13 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
-import '../../../core/constants/app_colors.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/utils/permission_helper.dart';
 import '../../../providers/auth_profile_provider.dart';
+import '../../widgets/auth_widgets.dart';
 
-/// Asks for every permission BEFORE an emergency happens, so nothing
-/// pops up while the user is in danger. Also reachable from the home screen.
+/// Permissions screen matching the SOS onboarding layout.
 class PermissionsScreen extends StatefulWidget {
   const PermissionsScreen({super.key});
 
@@ -18,7 +17,6 @@ class PermissionsScreen extends StatefulWidget {
 class _PermissionsScreenState extends State<PermissionsScreen>
     with WidgetsBindingObserver {
   PermissionSnapshot? _snap;
-  bool _isRequesting = false;
 
   @override
   void initState() {
@@ -35,7 +33,6 @@ class _PermissionsScreenState extends State<PermissionsScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // User may come back from system settings.
     if (state == AppLifecycleState.resumed) _refresh();
   }
 
@@ -45,23 +42,11 @@ class _PermissionsScreenState extends State<PermissionsScreen>
     setState(() => _snap = snap);
   }
 
-  bool _coreReady(PermissionSnapshot s) =>
-      (s.smsReady || !s.smsSupported) && s.locationReady;
-
-  bool _anyPermanentlyDenied(PermissionSnapshot s) =>
-      s.sms.isPermanentlyDenied ||
-      s.location.isPermanentlyDenied ||
-      s.phoneState.isPermanentlyDenied;
-
-  Future<void> _allow() async {
-    setState(() => _isRequesting = true);
-    final PermissionSnapshot snap = await PermissionHelper.requestAll();
+  Future<void> _requestSingle(Permission permission) async {
+    final PermissionSnapshot snap =
+        await PermissionHelper.requestSingle(permission);
     if (!mounted) return;
-    setState(() {
-      _snap = snap;
-      _isRequesting = false;
-    });
-    if (_coreReady(snap)) await _finish();
+    setState(() => _snap = snap);
   }
 
   Future<void> _finish() async {
@@ -82,7 +67,7 @@ class _PermissionsScreenState extends State<PermissionsScreen>
     final bool canPop = Navigator.of(context).canPop();
 
     return Scaffold(
-      appBar: canPop ? AppBar(title: const Text('Permissions')) : null,
+      backgroundColor: AuthColors.bg,
       body: SafeArea(
         child: snap == null
             ? const Center(child: CircularProgressIndicator())
@@ -90,105 +75,122 @@ class _PermissionsScreenState extends State<PermissionsScreen>
                 children: [
                   Expanded(
                     child: ListView(
-                      padding: const EdgeInsets.all(24),
+                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
                       children: [
-                        if (!canPop) ...[
-                          const SizedBox(height: 8),
-                          const Text(
-                            'Allow these once, so SOS works instantly',
-                            style: TextStyle(
-                              fontSize: 26,
-                              fontWeight: FontWeight.w800,
-                              height: 1.2,
-                            ),
+                        if (canPop)
+                          const Align(
+                            alignment: Alignment.centerLeft,
+                            child: AuthBackButton(),
                           ),
-                          const SizedBox(height: 10),
-                        ],
+                        SizedBox(height: canPop ? 16 : 8),
                         const Text(
-                          'We ask now so nothing pops up while you are in '
-                          'danger. Nothing is shared except your SOS alert.',
+                          'Allow what SOS needs',
                           style: TextStyle(
-                            fontSize: 16,
+                            fontSize: 28,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.8,
+                            color: AuthColors.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Each permission is used only during an emergency.',
+                          style: TextStyle(
+                            fontSize: 15,
                             height: 1.4,
-                            color: AppColors.textSecondary,
+                            color: AuthColors.ink2,
                           ),
                         ),
                         const SizedBox(height: 24),
-                        _PermissionCard(
-                          icon: Icons.sms_rounded,
-                          title: 'SMS',
-                          description:
-                              'Sends the alert straight to your guardians, '
-                              'even without internet.',
-                          granted: snap.smsReady,
-                          unavailable: !snap.smsSupported,
-                        ),
-                        _PermissionCard(
-                          icon: Icons.location_on_rounded,
-                          title: 'Location',
-                          description:
-                              'Adds your live position to the alert. '
-                              'Keep device location (GPS) switched on.',
-                          granted: snap.locationReady,
-                          note: snap.location.isGranted &&
-                                  !snap.locationServiceEnabled
-                              ? 'Permission is allowed, but device location '
-                                  'is switched off.'
-                              : null,
-                        ),
-                        _PermissionCard(
-                          icon: Icons.sim_card_rounded,
-                          title: 'Phone and SIM (optional)',
-                          description:
-                              'Lets the app switch to your second SIM if the '
-                              'first one cannot send.',
-                          granted: snap.phoneStateReady,
-                          unavailable: !PermissionHelper.isAndroid,
+                        Container(
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(24),
+                            border: Border.all(
+                                color: AuthColors.line, width: 1.5),
+                          ),
+                          child: Column(
+                            children: [
+                              _buildPermissionTile(
+                                icon: Icons.location_on_outlined,
+                                title: 'Location',
+                                subtitle: 'Keeps live location updating',
+                                isGranted: snap.location.isGranted,
+                                permission: Permission.location,
+                              ),
+                              const Divider(height: 1, color: AuthColors.line),
+                              _buildPermissionTile(
+                                icon: Icons.chat_bubble_outline_rounded,
+                                title: 'SMS',
+                                subtitle: 'Sends alerts without internet',
+                                isGranted: snap.sms.isGranted,
+                                permission: Permission.sms,
+                              ),
+                              const Divider(height: 1, color: AuthColors.line),
+                              _buildPermissionTile(
+                                icon: Icons.notifications_none_rounded,
+                                title: 'Notifications',
+                                subtitle: 'Shows alert status',
+                                isGranted: snap.notification.isGranted,
+                                permission: Permission.notification,
+                              ),
+                              const Divider(height: 1, color: AuthColors.line),
+                              _buildPermissionTile(
+                                icon: Icons.mic_none_rounded,
+                                title: 'Microphone',
+                                subtitle: 'Records audio evidence',
+                                isGranted: snap.microphone.isGranted,
+                                permission: Permission.microphone,
+                              ),
+                              const Divider(height: 1, color: AuthColors.line),
+                              _buildPermissionTile(
+                                icon: Icons.camera_alt_outlined,
+                                title: 'Camera',
+                                subtitle: 'Captures photo and video',
+                                isGranted: snap.camera.isGranted,
+                                permission: Permission.camera,
+                              ),
+                              const Divider(height: 1, color: AuthColors.line),
+                              _buildPermissionTile(
+                                icon: Icons.battery_saver_rounded,
+                                title: 'Battery',
+                                subtitle:
+                                    'Lets protection run when app is closed',
+                                isGranted: snap.battery.isGranted,
+                                permission:
+                                    Permission.ignoreBatteryOptimizations,
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
                   ),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
                     child: Column(
                       children: [
-                        SizedBox(
-                          width: double.infinity,
-                          child: FilledButton(
-                            onPressed: _isRequesting
-                                ? null
-                                : (_coreReady(snap) ? _finish : _allow),
-                            child: _isRequesting
-                                ? const SizedBox(
-                                    width: 22,
-                                    height: 22,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.5,
-                                      color: Colors.white,
-                                    ),
-                                  )
-                                : Text(
-                                    _coreReady(snap)
-                                        ? 'Continue'
-                                        : 'Allow permissions',
-                                  ),
-                          ),
+                        AuthPrimaryButton(
+                          label: 'Continue',
+                          onPressed: _finish,
                         ),
-                        if (_anyPermanentlyDenied(snap)) ...[
-                          const SizedBox(height: 10),
-                          SizedBox(
-                            width: double.infinity,
-                            child: OutlinedButton(
-                              onPressed: PermissionHelper.openSettings,
-                              child: const Text('Open app settings'),
+                        const SizedBox(height: 8),
+                        TextButton(
+                          onPressed: _finish,
+                          style: TextButton.styleFrom(
+                            foregroundColor: AuthColors.ink2,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            minimumSize: const Size(44, 44),
+                          ),
+                          child: const Text(
+                            'Skip for now',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              color: AuthColors.ink2,
                             ),
                           ),
-                        ],
-                        if (!_coreReady(snap))
-                          TextButton(
-                            onPressed: _finish,
-                            child: const Text('Skip for now'),
-                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -197,48 +199,30 @@ class _PermissionsScreenState extends State<PermissionsScreen>
       ),
     );
   }
-}
 
-class _PermissionCard extends StatelessWidget {
-  const _PermissionCard({
-    required this.icon,
-    required this.title,
-    required this.description,
-    required this.granted,
-    this.unavailable = false,
-    this.note,
-  });
-
-  final IconData icon;
-  final String title;
-  final String description;
-  final bool granted;
-  final bool unavailable;
-  final String? note;
-
-  @override
-  Widget build(BuildContext context) {
-    final Color tint = granted ? AppColors.success : AppColors.warning;
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.border),
-      ),
+  Widget _buildPermissionTile({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required bool isGranted,
+    required Permission permission,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            width: 48,
-            height: 48,
+            width: 44,
+            height: 44,
             decoration: BoxDecoration(
-              color: granted ? AppColors.successSoft : AppColors.warningSoft,
-              borderRadius: BorderRadius.circular(14),
+              color: isGranted ? const Color(0xFFE8F5E9) : const Color(0xFFF1F3F7),
+              borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(icon, color: tint, size: 26),
+            child: Icon(
+              icon,
+              size: 22,
+              color: isGranted ? const Color(0xFF2E7D32) : AuthColors.ink,
+            ),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -248,50 +232,71 @@ class _PermissionCard extends StatelessWidget {
                 Text(
                   title,
                   style: const TextStyle(
-                    fontSize: 17,
+                    fontSize: 16,
                     fontWeight: FontWeight.w700,
+                    color: AuthColors.ink,
                   ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 2),
                 Text(
-                  description,
+                  subtitle,
                   style: const TextStyle(
-                    fontSize: 14,
-                    height: 1.35,
-                    color: AppColors.textSecondary,
+                    fontSize: 13,
+                    color: AuthColors.ink2,
                   ),
                 ),
-                if (note != null) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    note!,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      color: AppColors.warning,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-                if (unavailable) ...[
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Not available on this device.',
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: AppColors.textSecondary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
               ],
             ),
           ),
-          const SizedBox(width: 8),
-          Icon(
-            granted ? Icons.check_circle_rounded : Icons.error_outline_rounded,
-            color: tint,
-            size: 26,
-          ),
+          const SizedBox(width: 12),
+          if (isGranted)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: const Color(0xFFE5F7ED),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.check_rounded,
+                    size: 16,
+                    color: Color(0xFF1B7F3B),
+                  ),
+                  SizedBox(width: 4),
+                  Text(
+                    'Allowed',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF1B7F3B),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            Material(
+              color: AuthColors.ink,
+              borderRadius: BorderRadius.circular(12),
+              child: InkWell(
+                onTap: () => _requestSingle(permission),
+                borderRadius: BorderRadius.circular(12),
+                child: const Padding(
+                  padding:
+                      EdgeInsets.symmetric(horizontal: 18, vertical: 9),
+                  child: Text(
+                    'Allow',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );

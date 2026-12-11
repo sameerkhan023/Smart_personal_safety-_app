@@ -6,6 +6,8 @@ class PreferencesService {
   static const String _guardiansKey = 'saved_guardians_list';
   static const String _profileKey = 'user_profile_json';
   static const String _permissionsDoneKey = 'permissions_onboarding_done';
+  static const String _profileSetupDoneKey = 'profile_setup_done';
+  static const String _isLoggedInKey = 'is_logged_in';
 
   // ---------------- Guardians ----------------
 
@@ -53,7 +55,7 @@ class PreferencesService {
     }
   }
 
-  // ---------------- First-run flags ----------------
+  // ---------------- First-run flags & Auth ----------------
 
   Future<void> setPermissionsOnboardingDone(bool value) async {
     final prefs = await SharedPreferences.getInstance();
@@ -63,5 +65,25 @@ class PreferencesService {
   Future<bool> isPermissionsOnboardingDone() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getBool(_permissionsDoneKey) ?? false;
+  }
+
+  Future<void> setLoggedIn(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_isLoggedInKey, value);
+  }
+
+  Future<bool> isLoggedIn() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_isLoggedInKey) ?? false;
+  }
+
+  Future<void> setProfileSetupDone(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_profileSetupDoneKey, value);
+  }
+
+  Future<bool> isProfileSetupDone() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_profileSetupDoneKey) ?? false;
   }
 }

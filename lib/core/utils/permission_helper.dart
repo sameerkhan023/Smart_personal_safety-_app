@@ -9,6 +9,10 @@ class PermissionSnapshot {
   final PermissionStatus location;
   final bool locationServiceEnabled;
   final PermissionStatus phoneState;
+  final PermissionStatus notification;
+  final PermissionStatus microphone;
+  final PermissionStatus camera;
+  final PermissionStatus battery;
 
   const PermissionSnapshot({
     required this.smsSupported,
@@ -16,11 +20,19 @@ class PermissionSnapshot {
     required this.location,
     required this.locationServiceEnabled,
     required this.phoneState,
+    required this.notification,
+    required this.microphone,
+    required this.camera,
+    required this.battery,
   });
 
   bool get smsReady => smsSupported && sms.isGranted;
   bool get locationReady => location.isGranted && locationServiceEnabled;
   bool get phoneStateReady => phoneState.isGranted;
+  bool get notificationReady => notification.isGranted;
+  bool get microphoneReady => microphone.isGranted;
+  bool get cameraReady => camera.isGranted;
+  bool get batteryReady => battery.isGranted;
 }
 
 /// All permission asking happens here (first launch / permission screen),
@@ -35,17 +47,25 @@ class PermissionHelper {
     PermissionStatus sms = PermissionStatus.denied;
     PermissionStatus phone = PermissionStatus.denied;
     PermissionStatus location = PermissionStatus.denied;
+    PermissionStatus notification = PermissionStatus.denied;
+    PermissionStatus microphone = PermissionStatus.denied;
+    PermissionStatus camera = PermissionStatus.denied;
+    PermissionStatus battery = PermissionStatus.denied;
     bool serviceEnabled = false;
 
     try {
       if (isAndroid) {
         sms = await Permission.sms.status;
         phone = await Permission.phone.status;
+        battery = await Permission.ignoreBatteryOptimizations.status;
       }
       location = await Permission.location.status;
+      notification = await Permission.notification.status;
+      microphone = await Permission.microphone.status;
+      camera = await Permission.camera.status;
       serviceEnabled = await Geolocator.isLocationServiceEnabled();
     } catch (_) {
-      // Keep the safe defaults (denied / disabled).
+      // Keep safe defaults.
     }
 
     return PermissionSnapshot(
@@ -54,20 +74,41 @@ class PermissionHelper {
       location: location,
       locationServiceEnabled: serviceEnabled,
       phoneState: phone,
+      notification: notification,
+      microphone: microphone,
+      camera: camera,
+      battery: battery,
     );
   }
 
-  /// Asks for everything in one go (Android shows the dialogs one by one).
+  /// Asks for a single permission and returns an updated snapshot.
+  static Future<PermissionSnapshot> requestSingle(
+      Permission permission) async {
+    try {
+      await permission.request();
+    } catch (_) {}
+    return snapshot();
+  }
+
+  /// Asks for everything in one go.
   static Future<PermissionSnapshot> requestAll() async {
     try {
       if (isAndroid) {
         await <Permission>[
-          Permission.sms,
           Permission.location,
-          Permission.phone,
+          Permission.sms,
+          Permission.notification,
+          Permission.microphone,
+          Permission.camera,
+          Permission.ignoreBatteryOptimizations,
         ].request();
       } else {
-        await Permission.location.request();
+        await <Permission>[
+          Permission.location,
+          Permission.notification,
+          Permission.microphone,
+          Permission.camera,
+        ].request();
       }
     } catch (_) {}
     return snapshot();

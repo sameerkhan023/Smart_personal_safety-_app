@@ -26,6 +26,14 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Keeps live location updating during an emergency.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Keeps live location updating during an emergency.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Records audio evidence during an emergency.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Captures photo and video evidence during an emergency.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

@@ -8,15 +8,19 @@ class AuthProfileProvider extends ChangeNotifier {
 
   UserProfileModel? _profile;
   bool _permissionsOnboardingDone = false;
+  bool _profileSetupDone = false;
+  bool _isLoggedIn = false;
   bool _isLoaded = false;
 
   UserProfileModel? get profile => _profile;
   bool get isLoaded => _isLoaded;
   bool get permissionsOnboardingDone => _permissionsOnboardingDone;
+  bool get profileSetupDone => _profileSetupDone;
+  bool get isLoggedIn => _isLoggedIn;
 
   bool get hasProfile {
     final UserProfileModel? p = _profile;
-    return p != null && p.name.trim().isNotEmpty;
+    return _profileSetupDone && p != null && p.name.trim().isNotEmpty;
   }
 
   /// Name written in the alert SMS.
@@ -30,15 +34,60 @@ class AuthProfileProvider extends ChangeNotifier {
     _profile = await _preferencesService.loadProfile();
     _permissionsOnboardingDone =
         await _preferencesService.isPermissionsOnboardingDone();
+    _profileSetupDone = await _preferencesService.isProfileSetupDone();
+    _isLoggedIn = await _preferencesService.isLoggedIn();
     _isLoaded = true;
     notifyListeners();
   }
 
-  Future<void> saveName(String name) async {
-    final UserProfileModel updated = UserProfileModel(name: name.trim());
+  Future<void> setLoggedIn(bool value) async {
+    _isLoggedIn = value;
+    await _preferencesService.setLoggedIn(value);
+    notifyListeners();
+  }
+
+  Future<void> signOut() async {
+    await setLoggedIn(false);
+  }
+
+  Future<void> prefillFromSignup(String name, String phone) async {
+    final UserProfileModel updated = UserProfileModel(
+      name: name.trim(),
+      phone: phone.trim(),
+      city: _profile?.city,
+      medicalNote: _profile?.medicalNote,
+    );
     _profile = updated;
     await _preferencesService.saveProfile(updated);
     notifyListeners();
+  }
+
+  Future<void> saveProfile({
+    required String name,
+    String? phone,
+    String? city,
+    String? medicalNote,
+  }) async {
+    final UserProfileModel updated = UserProfileModel(
+      name: name.trim(),
+      phone: phone?.trim(),
+      city: city?.trim(),
+      medicalNote: medicalNote?.trim(),
+    );
+    _profile = updated;
+    _profileSetupDone = true;
+    await _preferencesService.saveProfile(updated);
+    await _preferencesService.setProfileSetupDone(true);
+    notifyListeners();
+  }
+
+  Future<void> saveName(String name) async {
+    await saveProfile(
+      name: name,
+      phone: _profile?.phone,
+      city: _profile?.city,
+      medicalNote: _profile?.medicalNote,
+    );
   }
 
   Future<void> markPermissionsOnboardingDone() async {

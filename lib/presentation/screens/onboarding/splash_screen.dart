@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/routes/app_routes.dart';
@@ -15,6 +15,11 @@ class SplashScreen extends StatefulWidget {
 
 class _SplashScreenState extends State<SplashScreen>
     with SingleTickerProviderStateMixin {
+  // Splash design colors (match the approved splash mockup).
+  static const Color _bg = Color(0xFF161B33);
+  static const Color _red = Color(0xFFE5383B);
+  static const Color _tagline = Color(0xFFA9B0C9);
+
   late final AnimationController _controller;
   late final Animation<double> _fade;
   late final Animation<double> _scale;
@@ -27,15 +32,14 @@ class _SplashScreenState extends State<SplashScreen>
       duration: const Duration(milliseconds: 1000),
     );
     _fade = CurvedAnimation(parent: _controller, curve: Curves.easeOut);
-    _scale = Tween<double>(begin: 0.85, end: 1.0).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeOutBack),
+    _scale = Tween<double>(begin: 0.9, end: 1.0).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
     );
     _controller.forward();
     _boot();
   }
 
-  /// Loads saved data, then decides the first screen:
-  /// no name -> profile setup, no permissions step yet -> permissions, else home.
+  /// Loads saved data, then decides the first screen using AppRoutes.nextRouteFor.
   Future<void> _boot() async {
     final AuthProfileProvider profile = context.read<AuthProfileProvider>();
 
@@ -45,14 +49,7 @@ class _SplashScreenState extends State<SplashScreen>
     ]);
     if (!mounted) return;
 
-    final String route;
-    if (!profile.hasProfile) {
-      route = AppRoutes.profileSetup;
-    } else if (!profile.permissionsOnboardingDone) {
-      route = AppRoutes.permissions;
-    } else {
-      route = AppRoutes.sosHome;
-    }
+    final String route = AppRoutes.nextRouteFor(profile);
     Navigator.pushReplacementNamed(context, route);
   }
 
@@ -64,78 +61,120 @@ class _SplashScreenState extends State<SplashScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Container(
-        width: double.infinity,
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [AppColors.primary, AppColors.primaryDark],
-          ),
-        ),
-        child: SafeArea(
-          child: FadeTransition(
-            opacity: _fade,
-            child: ScaleTransition(
-              scale: _scale,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    width: 120,
-                    height: 120,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.18),
-                          blurRadius: 30,
-                          offset: const Offset(0, 14),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: _bg,
+        body: SizedBox.expand(
+          child: SafeArea(
+            child: FadeTransition(
+              opacity: _fade,
+              child: ScaleTransition(
+                scale: _scale,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    _buildLogo(),
+                    const SizedBox(height: 22),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 24),
+                      child: Text(
+                        AppStrings.appTitle,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 28,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.6,
                         ),
-                      ],
-                    ),
-                    child: const Icon(
-                      Icons.shield_rounded,
-                      size: 64,
-                      color: AppColors.primary,
-                    ),
-                  ),
-                  const SizedBox(height: 28),
-                  const Text(
-                    AppStrings.appTitle,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 28,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 32),
-                    child: Text(
-                      AppStrings.tagline,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.85),
-                        fontSize: 15,
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 44),
-                  const SizedBox(
-                    width: 26,
-                    height: 26,
-                    child: CircularProgressIndicator(
-                      color: Colors.white,
-                      strokeWidth: 3,
+                    const SizedBox(height: 8),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 32),
+                      child: Text(
+                        AppStrings.tagline,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: _tagline, fontSize: 15),
+                      ),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 56),
+                    _buildProgressBar(),
+                  ],
+                ),
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Red SOS shield with two soft glow rings behind it.
+  Widget _buildLogo() {
+    return SizedBox(
+      width: 230,
+      height: 230,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Container(
+            width: 230,
+            height: 230,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: _red.withValues(alpha: 0.10),
+            ),
+          ),
+          Container(
+            width: 154,
+            height: 154,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: _red.withValues(alpha: 0.18),
+            ),
+          ),
+          Container(
+            width: 108,
+            height: 108,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: _red,
+              boxShadow: [
+                BoxShadow(
+                  color: _red.withValues(alpha: 0.5),
+                  blurRadius: 44,
+                  offset: const Offset(0, 16),
+                ),
+              ],
+            ),
+            child: const Icon(
+              Icons.shield_outlined,
+              size: 54,
+              color: Colors.white,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Thin loading bar that fills while the app boots.
+  Widget _buildProgressBar() {
+    return SizedBox(
+      width: 120,
+      height: 4,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(4),
+        child: TweenAnimationBuilder<double>(
+          tween: Tween<double>(begin: 0, end: 1),
+          duration: AppConstants.splashDuration,
+          curve: Curves.easeInOut,
+          builder: (context, value, _) => LinearProgressIndicator(
+            value: value,
+            minHeight: 4,
+            backgroundColor: Colors.white.withValues(alpha: 0.14),
+            valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
           ),
         ),
       ),

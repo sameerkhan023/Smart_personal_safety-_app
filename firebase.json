@@ -1,0 +1,27 @@
+{
+  "database": {
+    "rules": "database.rules.json"
+  },
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "smart-personal-safety-ap-dd7b4",
+          "appId": "1:261769625466:android:1054f453880f6d80a660c3",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "smart-personal-safety-ap-dd7b4",
+          "configurations": {
+            "android": "1:261769625466:android:1054f453880f6d80a660c3",
+            "ios": "1:261769625466:ios:691a18423481f55ba660c3",
+            "web": "1:261769625466:web:9dbfe2963a2fb8f6a660c3",
+            "windows": "1:261769625466:web:a3a3f2dbef93eb38a660c3"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,8 +1,10 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/routes/app_routes.dart';
 import '../../../../providers/auth_profile_provider.dart';
+import '../../../../services/auth_service/auth_service.dart';
 import '../../../widgets/auth_widgets.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -46,12 +48,10 @@ class _LoginScreenState extends State<LoginScreen> {
 
     setState(() => _loading = true);
     try {
-      // TODO(firebase): replace this placeholder with real sign-in, e.g.
-      // await FirebaseAuth.instance.signInWithEmailAndPassword(
-      //   email: _identifier.text.trim(),
-      //   password: _password.text,
-      // );
-      await Future<void>.delayed(const Duration(milliseconds: 800));
+      await AuthService().signInWithEmail(
+        email: _identifier.text,
+        password: _password.text,
+      );
       if (!mounted) return;
       final AuthProfileProvider profile = context.read<AuthProfileProvider>();
       await profile.setLoggedIn(true);
@@ -60,14 +60,20 @@ class _LoginScreenState extends State<LoginScreen> {
       Navigator.pushNamedAndRemoveUntil(
         context,
         route,
-        (route) => false,
+            (route) => false,
       );
-    } catch (_) {
+    } on FirebaseAuthException catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not sign in. Check your details and try again.'),
+        SnackBar(
+          content: Text(e.message ?? 'Could not sign in. Check your details and try again.'),
         ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      // Shows the real error (e.g. permission-denied) while you are testing.
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error: $e')),
       );
     } finally {
       if (mounted) setState(() => _loading = false);

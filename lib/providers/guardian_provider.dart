@@ -3,9 +3,11 @@ import '../core/constants/app_constants.dart';
 import '../core/utils/phone_helper.dart';
 import '../data/local/preferences_service.dart';
 import '../data/models/guardian_model.dart';
+import '../services/firebase/guardian_db_service.dart';
 
 class GuardianProvider extends ChangeNotifier {
   final PreferencesService _preferencesService = PreferencesService();
+  final GuardianDbService _guardianDb = GuardianDbService();
 
   List<GuardianModel> _guardians = [];
   bool _isLoading = false;
@@ -32,7 +34,7 @@ class GuardianProvider extends ChangeNotifier {
 
   bool _isDuplicate(String phone, {String? exceptId}) {
     return _guardians.any(
-      (g) => g.id != exceptId && PhoneHelper.isSameNumber(g.phoneNumber, phone),
+          (g) => g.id != exceptId && PhoneHelper.isSameNumber(g.phoneNumber, phone),
     );
   }
 
@@ -64,6 +66,7 @@ class GuardianProvider extends ChangeNotifier {
       ),
     );
     await _preferencesService.saveGuardians(_guardians);
+    await _guardianDb.syncGuardians(_guardians);
     notifyListeners();
     return null;
   }
@@ -94,6 +97,7 @@ class GuardianProvider extends ChangeNotifier {
       relation: relation.trim().isEmpty ? 'Guardian' : relation.trim(),
     );
     await _preferencesService.saveGuardians(_guardians);
+    await _guardianDb.syncGuardians(_guardians);
     notifyListeners();
     return null;
   }
@@ -101,6 +105,7 @@ class GuardianProvider extends ChangeNotifier {
   Future<void> removeGuardian(String id) async {
     _guardians.removeWhere((guardian) => guardian.id == id);
     await _preferencesService.saveGuardians(_guardians);
+    await _guardianDb.syncGuardians(_guardians);
     notifyListeners();
   }
 }

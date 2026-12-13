@@ -1,8 +1,10 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/routes/app_routes.dart';
 import '../../../../providers/auth_profile_provider.dart';
+import '../../../../services/auth_service/auth_service.dart';
 import '../../../widgets/auth_widgets.dart';
 
 class SignupScreen extends StatefulWidget {
@@ -70,13 +72,11 @@ class _SignupScreenState extends State<SignupScreen> {
 
     setState(() => _loading = true);
     try {
-      // TODO(firebase): replace this placeholder with real sign-up, e.g.
-      // final cred = await FirebaseAuth.instance.createUserWithEmailAndPassword(
-      //   email: _email.text.trim(),
-      //   password: _password.text,
-      // );
-      // then save name and phone in Firestore under users/{cred.user!.uid}.
-      await Future<void>.delayed(const Duration(milliseconds: 800));
+      await AuthService().createEmailAccount(
+        email: _email.text,
+        password: _password.text,
+        name: _name.text,
+      );
       if (!mounted) return;
       final AuthProfileProvider profile = context.read<AuthProfileProvider>();
       await profile.prefillFromSignup(_name.text, _phone.text);
@@ -85,14 +85,18 @@ class _SignupScreenState extends State<SignupScreen> {
       Navigator.pushNamedAndRemoveUntil(
         context,
         AppRoutes.profileSetup,
-        (route) => false,
+            (route) => false,
       );
-    } catch (_) {
+    } on FirebaseAuthException catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not create your account. Please try again.'),
-        ),
+        SnackBar(content: Text(e.message ?? 'Could not create your account.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      // Shows the real error (e.g. permission-denied) while you are testing.
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error: $e')),
       );
     } finally {
       if (mounted) setState(() => _loading = false);

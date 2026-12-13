@@ -1,0 +1,15 @@
+{
+  "rules": {
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid",
+        "sos_activities": {
+          "$activityId": {
+            ".validate": "newData.hasChildren(['activityId', 'userId', 'userName', 'timestamp'])"
+          }
+        }
+      }
+    }
+  }
+}

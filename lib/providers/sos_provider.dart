@@ -1,27 +1,26 @@
 import 'dart:async';
+
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart';
+
 import '../core/constants/app_constants.dart';
 import '../core/utils/permission_helper.dart';
 import '../data/models/emergency_alert_model.dart';
 import '../data/models/guardian_model.dart';
+import '../data/models/sos_activity_model.dart';
 import '../services/communication/sms_service.dart';
+import '../services/firebase/sos_activity_service.dart';
 import '../services/location/location_service.dart';
 
 /// The ONE place where an SOS is started, cancelled and sent.
 /// Button, shake, voice code word and wearable all call startCountdown().
-///
-/// Flow:
-///   startCountdown -> (user can cancel) -> dispatch:
-///     1. read last known location instantly
-///     2. start a fresh GPS fix in the background
-///     3. send SMS to ALL guardians immediately (per-guardian result)
-///     4. when the accurate fix arrives, send ONE follow-up SMS (if useful)
 class SosProvider extends ChangeNotifier {
   final LocationService _locationService = LocationService();
   final SmsService _smsService = SmsService();
+  final SOSActivityService _activityService = SOSActivityService();
 
   SosPhase _phase = SosPhase.idle;
   int _remainingSeconds = 0;
@@ -36,6 +35,7 @@ class SosProvider extends ChangeNotifier {
   List<GuardianModel> _guardians = const [];
   String _userName = 'User';
   Position? _bestPosition;
+  String? _currentActivityId;
 
   /// Bumped on every new SOS / cancel / reset so late async work from an
   /// old run never changes the UI of a new run.
@@ -48,13 +48,13 @@ class SosProvider extends ChangeNotifier {
   SosOutcome? get outcome => _outcome;
   SosTriggerSource get source => _source;
   bool get isRetrying => _isRetrying;
+  String? get currentActivityId => _currentActivityId;
   bool get isActive =>
       _phase == SosPhase.countdown || _phase == SosPhase.sending;
 
   // ---------------- Start / cancel ----------------
 
   /// Returns false if there is no guardian or an SOS is already running.
-  /// Pass seconds: 0 for an immediate send (no countdown).
   bool startCountdown({
     required List<GuardianModel> guardians,
     required String userName,
@@ -70,6 +70,7 @@ class SosProvider extends ChangeNotifier {
     _source = source;
     _outcome = null;
     _bestPosition = null;
+    _currentActivityId = null;
     _isRetrying = false;
     _stepMessage = '';
     _totalSeconds = seconds ?? AppConstants.sosCountdownSeconds;
@@ -104,7 +105,7 @@ class SosProvider extends ChangeNotifier {
     return true;
   }
 
-  /// User pressed Cancel during the countdown. Nothing is sent.
+  /// User pressed Cancel during the countdown.
   void cancel() {
     if (_phase != SosPhase.countdown) return;
     _countdownTimer?.cancel();
@@ -112,6 +113,18 @@ class SosProvider extends ChangeNotifier {
     _runId++;
     _phase = SosPhase.idle;
     _remainingSeconds = 0;
+
+    final String uid = FirebaseAuth.instance.currentUser?.uid ?? 'guest_user';
+    if (_currentActivityId != null) {
+      unawaited(
+        _activityService.updateSosStatus(
+          uid,
+          _currentActivityId!,
+          'cancelled',
+        ),
+      );
+    }
+
     HapticFeedback.lightImpact();
     notifyListeners();
   }
@@ -134,6 +147,7 @@ class SosProvider extends ChangeNotifier {
     _outcome = null;
     _isRetrying = false;
     _stepMessage = '';
+    _currentActivityId = null;
     notifyListeners();
   }
 
@@ -151,29 +165,89 @@ class SosProvider extends ChangeNotifier {
     final List<GuardianModel> guardians = _guardians;
 
     final bool supported = await _smsService.hasTelephony();
-    final bool permitted = supported && await _smsService.isPermissionGranted();
+    final bool permitted =
+        supported && await _smsService.isPermissionGranted();
 
-    // 1 + 2: instant last-known location, GPS fix starts in the background.
     final Position? quick = await _locationService.getQuickLocation();
     final Future<Position?> accurateFuture =
         _locationService.getAccurateLocation();
     _bestPosition = quick;
 
-    final LocationQuality quality =
-        quick == null ? LocationQuality.unavailable : LocationQuality.lastKnown;
+    final LocationQuality quality = quick == null
+        ? LocationQuality.unavailable
+        : LocationQuality.lastKnown;
+
+    final String uid = FirebaseAuth.instance.currentUser?.uid ?? 'guest_user';
+    final String activityId =
+        'sos_${DateTime.now().millisecondsSinceEpoch}_$run';
+    _currentActivityId = activityId;
+
+    final String firstMessage = _buildMessage(quick, isUpdate: false);
+
+    // Save initial activity record in Firebase Realtime Database
+    final SOSActivityModel initialActivity = SOSActivityModel(
+      activityId: activityId,
+      userId: uid,
+      userName: _userName,
+      activityType: 'SOS_TRIGGERED',
+      timestamp: DateTime.now(),
+      latitude: quick?.latitude,
+      longitude: quick?.longitude,
+      googleMapsLink: _linkFor(quick),
+      emergencyMessage: firstMessage,
+      guardians: guardians
+          .map(
+            (g) => SOSGuardianSnapshot(
+              id: g.id,
+              name: g.name,
+              phoneNumber: g.phoneNumber,
+              relation: g.relation,
+              deliveryStatus: 'pending',
+            ),
+          )
+          .toList(),
+      smsDeliveryStatus: 'pending',
+      sosStatus: 'active',
+    );
+
+    await _activityService.saveSOSActivity(initialActivity);
 
     // SMS not possible (no permission / unsupported device).
     if (!permitted) {
       final String code = supported ? 'NO_PERMISSION' : 'UNSUPPORTED';
+      final List<GuardianSendResult> failedResults = guardians
+          .map(
+            (g) => GuardianSendResult(
+              guardian: g,
+              success: false,
+              errorCode: code,
+            ),
+          )
+          .toList();
+
+      final List<SOSGuardianSnapshot> failedGuardians = guardians
+          .map(
+            (g) => SOSGuardianSnapshot(
+              id: g.id,
+              name: g.name,
+              phoneNumber: g.phoneNumber,
+              relation: g.relation,
+              deliveryStatus: 'failed',
+              errorCode: code,
+            ),
+          )
+          .toList();
+
+      await _activityService.updateSmsDeliveryStatus(
+        uid,
+        activityId,
+        'failed',
+        updatedGuardians: failedGuardians,
+      );
+
       if (run == _runId) {
         _outcome = SosOutcome(
-          results: guardians
-              .map((g) => GuardianSendResult(
-                    guardian: g,
-                    success: false,
-                    errorCode: code,
-                  ))
-              .toList(),
+          results: failedResults,
           locationQuality: quality,
           mapsLink: _linkFor(quick),
           accuracyMeters: quick?.accuracy,
@@ -183,24 +257,49 @@ class SosProvider extends ChangeNotifier {
         _stepMessage = '';
         notifyListeners();
       }
-      // Keep the GPS fix for the manual SMS fallback / retry.
+
       final Position? lateFix = await accurateFuture;
       if (lateFix != null) _bestPosition = lateFix;
       return;
     }
 
-    // 3: send to everyone right now.
     _stepMessage = 'Sending SMS to ${guardians.length} guardian(s)...';
     notifyListeners();
 
     final List<SimInfo> sims = await _smsService.getActiveSims();
-    final String firstMessage = _buildMessage(quick, isUpdate: false);
     final List<GuardianSendResult> results = await _smsService.sendToAll(
       guardians: guardians,
       message: firstMessage,
       sims: sims,
     );
     final bool anySent = results.any((r) => r.success);
+    final bool allSent =
+        results.isNotEmpty && results.every((r) => r.success);
+
+    final String smsStatus =
+        allSent ? 'sent' : (anySent ? 'partially_sent' : 'failed');
+    final String sosStatus = anySent ? 'resolved' : 'active';
+
+    final List<SOSGuardianSnapshot> updatedSnapshots = results
+        .map(
+          (r) => SOSGuardianSnapshot(
+            id: r.guardian.id,
+            name: r.guardian.name,
+            phoneNumber: r.guardian.phoneNumber,
+            relation: r.guardian.relation,
+            deliveryStatus: r.success ? 'sent' : 'failed',
+            errorCode: r.errorCode,
+          ),
+        )
+        .toList();
+
+    await _activityService.updateSmsDeliveryStatus(
+      uid,
+      activityId,
+      smsStatus,
+      updatedGuardians: updatedSnapshots,
+    );
+    await _activityService.updateSosStatus(uid, activityId, sosStatus);
 
     if (run == _runId) {
       _outcome = SosOutcome(
@@ -217,7 +316,6 @@ class SosProvider extends ChangeNotifier {
       notifyListeners();
     }
 
-    // 4: follow-up with the accurate GPS fix.
     final Position? accurate = await accurateFuture;
 
     bool followUpSent = false;
@@ -259,7 +357,6 @@ class SosProvider extends ChangeNotifier {
 
   // ---------------- Retry / permission ----------------
 
-  /// Re-sends only to guardians whose SMS failed.
   Future<void> retryFailed() async {
     final SosOutcome? current = _outcome;
     if (current == null || _isRetrying || _phase != SosPhase.finished) return;
@@ -273,7 +370,8 @@ class SosProvider extends ChangeNotifier {
     final int run = _runId;
 
     final bool supported = await _smsService.hasTelephony();
-    final bool permitted = supported && await _smsService.isPermissionGranted();
+    final bool permitted =
+        supported && await _smsService.isPermissionGranted();
 
     _bestPosition ??= await _locationService.getQuickLocation();
 
@@ -281,8 +379,13 @@ class SosProvider extends ChangeNotifier {
     if (!permitted) {
       final String code = supported ? 'NO_PERMISSION' : 'UNSUPPORTED';
       newResults = failed
-          .map((g) =>
-              GuardianSendResult(guardian: g, success: false, errorCode: code))
+          .map(
+            (g) => GuardianSendResult(
+              guardian: g,
+              success: false,
+              errorCode: code,
+            ),
+          )
           .toList();
     } else {
       final List<SimInfo> sims = await _smsService.getActiveSims();
@@ -304,11 +407,45 @@ class SosProvider extends ChangeNotifier {
         return old;
       }).toList();
       _outcome = latest.copyWith(results: merged);
+
+      final String uid = FirebaseAuth.instance.currentUser?.uid ?? 'guest_user';
+      if (_currentActivityId != null) {
+        final bool anySent = merged.any((r) => r.success);
+        final bool allSent =
+            merged.isNotEmpty && merged.every((r) => r.success);
+        final String smsStatus =
+            allSent ? 'sent' : (anySent ? 'partially_sent' : 'failed');
+        final String sosStatus = anySent ? 'resolved' : 'active';
+
+        final List<SOSGuardianSnapshot> updatedSnapshots = merged
+            .map(
+              (r) => SOSGuardianSnapshot(
+                id: r.guardian.id,
+                name: r.guardian.name,
+                phoneNumber: r.guardian.phoneNumber,
+                relation: r.guardian.relation,
+                deliveryStatus: r.success ? 'sent' : 'failed',
+                errorCode: r.errorCode,
+              ),
+            )
+            .toList();
+
+        await _activityService.updateSmsDeliveryStatus(
+          uid,
+          _currentActivityId!,
+          smsStatus,
+          updatedGuardians: updatedSnapshots,
+        );
+        await _activityService.updateSosStatus(
+          uid,
+          _currentActivityId!,
+          sosStatus,
+        );
+      }
     }
     notifyListeners();
   }
 
-  /// Asks for SMS permission (user tapped a button), then retries.
   Future<void> requestSmsAndRetry() async {
     final PermissionStatus status = await PermissionHelper.requestSms();
     if (status.isPermanentlyDenied) {
@@ -323,10 +460,8 @@ class SosProvider extends ChangeNotifier {
     }
   }
 
-  /// Message text for the manual "send via SMS app" fallback.
-  String buildFallbackMessage() => _buildMessage(_bestPosition, isUpdate: false);
-
-  // ---------------- Helpers ----------------
+  String buildFallbackMessage() =>
+      _buildMessage(_bestPosition, isUpdate: false);
 
   String? _linkFor(Position? p) =>
       p == null ? null : _locationService.buildGoogleMapsLink(p);
